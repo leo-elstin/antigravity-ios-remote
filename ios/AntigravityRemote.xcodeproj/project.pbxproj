@@ -19,6 +19,7 @@
 		AA0000100000000000000001 /* MessageRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000100000000000000001 /* MessageRowView.swift */; };
 		AA0000110000000000000001 /* ConnectionSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000001 /* ConnectionSettingsView.swift */; };
 		AA0000120000000000000001 /* NewConversationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* NewConversationSheet.swift */; };
+		AA0000140000000000000001 /* MarkdownBlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000150000000000000001 /* MarkdownBlockView.swift */; };
 		AA0000130000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000130000000000000001 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -36,6 +37,7 @@
 		BB0000100000000000000001 /* MessageRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageRowView.swift; sourceTree = "<group>"; };
 		BB0000110000000000000001 /* ConnectionSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSettingsView.swift; sourceTree = "<group>"; };
 		BB0000120000000000000001 /* NewConversationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewConversationSheet.swift; sourceTree = "<group>"; };
+		BB0000150000000000000001 /* MarkdownBlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownBlockView.swift; sourceTree = "<group>"; };
 		BB0000130000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BB0000140000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -113,6 +115,7 @@
 				BB0000080000000000000001 /* ConversationListView.swift */,
 				BB0000090000000000000001 /* ChatView.swift */,
 				BB0000100000000000000001 /* MessageRowView.swift */,
+				BB0000150000000000000001 /* MarkdownBlockView.swift */,
 				BB0000110000000000000001 /* ConnectionSettingsView.swift */,
 				BB0000120000000000000001 /* NewConversationSheet.swift */,
 			);
@@ -206,7 +209,8 @@
 				AA0000070000000000000001 /* RootView.swift in Sources */,
 				AA0000080000000000000001 /* ConversationListView.swift in Sources */,
 				AA0000090000000000000001 /* ChatView.swift in Sources */,
-				AA00001000000000000001 /* MessageRowView.swift in Sources */,
+				AA0000100000000000000001 /* MessageRowView.swift in Sources */,
+				AA0000140000000000000001 /* MarkdownBlockView.swift in Sources */,
 				AA0000110000000000000001 /* ConnectionSettingsView.swift in Sources */,
 				AA0000120000000000000001 /* NewConversationSheet.swift in Sources */,
 			);

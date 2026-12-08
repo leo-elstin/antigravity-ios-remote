@@ -63,6 +63,7 @@ This repository contains two components that connect a native iOS/iPadOS SwiftUI
         │   ├── ConnectionSettingsView.swift
         │   ├── ConversationListView.swift
         │   ├── GlassBackdrop.swift
+        │   ├── MarkdownBlockView.swift
         │   ├── MessageRowView.swift
         │   ├── NewConversationSheet.swift
         │   └── RootView.swift
