@@ -6,7 +6,7 @@ struct NewConversationSheet: View {
 
     @State private var title = ""
     @State private var selectedModel = ""
-    @State private var selectedMode: AgentMode = .plan
+    @State private var selectedMode: AgentMode = .standard
     @State private var workspacePath = ""
     @State private var isCreating = false
 

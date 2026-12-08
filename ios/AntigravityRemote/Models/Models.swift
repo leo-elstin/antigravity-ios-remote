@@ -27,14 +27,16 @@ struct ModelOption: Codable, Identifiable, Hashable, Sendable {
 }
 
 enum AgentMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case standard = ""
     case plan = "plan"
     case acceptEdits = "accept-edits"
     case auto = "auto"
 
-    var id: String { rawValue }
+    var id: String { rawValue.isEmpty ? "default" : rawValue }
 
     var title: String {
         switch self {
+        case .standard: "Default"
         case .plan: "Plan"
         case .acceptEdits: "Accept Edits"
         case .auto: "Auto"
@@ -43,9 +45,37 @@ enum AgentMode: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var systemImage: String {
         switch self {
+        case .standard: "sparkles"
         case .plan: "list.bullet.clipboard"
         case .acceptEdits: "pencil.and.outline"
         case .auto: "bolt.fill"
+        }
+    }
+}
+
+enum ConversationSourceFilter: String, CaseIterable, Identifiable {
+    case all
+    case desktop
+    case cli
+    case bridge
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .desktop: "Desktop"
+        case .cli: "CLI"
+        case .bridge: "Mobile"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .all: "tray.full"
+        case .desktop: "desktopcomputer"
+        case .cli: "terminal"
+        case .bridge: "iphone"
         }
     }
 }
@@ -63,6 +93,7 @@ struct ConversationDetailResponse: Codable, Sendable {
 struct ConversationSummary: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let agyConversationId: String?
+    var source: String?
     var title: String
     var model: String
     var mode: String
@@ -76,11 +107,28 @@ struct ConversationSummary: Codable, Identifiable, Hashable, Sendable {
     var formattedDate: String {
         DateFormatting.relativeString(from: updatedAt)
     }
+
+    var sourceTitle: String {
+        switch source {
+        case "desktop": "Desktop"
+        case "cli": "CLI"
+        default: "Mobile"
+        }
+    }
+
+    var sourceSystemImage: String {
+        switch source {
+        case "desktop": "desktopcomputer"
+        case "cli": "terminal"
+        default: "iphone"
+        }
+    }
 }
 
 struct ConversationDetail: Codable, Identifiable, Sendable {
     let id: String
     var agyConversationId: String?
+    var source: String?
     var title: String
     var model: String
     var mode: String

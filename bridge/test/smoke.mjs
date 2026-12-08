@@ -38,14 +38,35 @@ try {
   assert.ok(Array.isArray(models) && models.length > 0, "Expected non-empty model list");
   console.log(`✓ /api/models: ${models.length} models loaded`);
 
-  // 4. Create conversation
+  // 4. Discovered host conversations (CLI + Desktop)
+  const listRes = await fetch(`${baseUrl}/api/conversations`, { headers });
+  assert.equal(listRes.status, 200);
+  const { conversations: discovered } = await listRes.json();
+  assert.ok(Array.isArray(discovered), "Expected conversations array");
+  const cliCount = discovered.filter((c) => c.source === "cli").length;
+  const desktopCount = discovered.filter((c) => c.source === "desktop").length;
+  console.log(`✓ GET /api/conversations: ${discovered.length} synced (${desktopCount} desktop, ${cliCount} cli)`);
+
+  if (discovered.length > 0) {
+    const sample = discovered[0];
+    const detailRes = await fetch(`${baseUrl}/api/conversations/${sample.id}`, { headers });
+    assert.equal(detailRes.status, 200);
+    const { conversation: detail } = await detailRes.json();
+    assert.equal(detail.id, sample.id);
+    assert.ok(Array.isArray(detail.messages), "Expected messages array on discovered conversation");
+    console.log(
+      `✓ GET /api/conversations/:id (${sample.source}): loaded ${detail.messages.length} messages ("${detail.title}")`
+    );
+  }
+
+  // 5. Create conversation
   const createRes = await fetch(`${baseUrl}/api/conversations`, {
     method: "POST",
     headers,
     body: JSON.stringify({
       title: "Smoke Test",
       model: "gemini-4-carbon-low",
-      mode: "plan",
+      mode: "",
     }),
   });
   assert.equal(createRes.status, 201);
@@ -53,7 +74,7 @@ try {
   assert.ok(conversation.id);
   console.log("✓ POST /api/conversations:", conversation.id);
 
-  // 5. Stream a real turn via SSE
+  // 6. Stream a real turn via SSE
   const msgRes = await fetch(`${baseUrl}/api/conversations/${conversation.id}/messages`, {
     method: "POST",
     headers,
@@ -69,7 +90,7 @@ try {
   assert.ok(sseText.includes("event: done"), "Expected done event");
   console.log("✓ POST /api/conversations/:id/messages SSE stream verified");
 
-  // 6. Verify persisted messages
+  // 7. Verify persisted messages & deduplication
   const getRes = await fetch(`${baseUrl}/api/conversations/${conversation.id}`, { headers });
   assert.equal(getRes.status, 200);
   const fetched = await getRes.json();
@@ -80,7 +101,18 @@ try {
     JSON.stringify(fetched.conversation.messages[1].text)
   );
 
-  // 7. Delete conversation
+  const listAfterRes = await fetch(`${baseUrl}/api/conversations`, { headers });
+  const { conversations: afterList } = await listAfterRes.json();
+  const matchingByAgyId = afterList.filter(
+    (c) =>
+      c.id === conversation.id ||
+      c.id === fetched.conversation.agyConversationId ||
+      c.agyConversationId === fetched.conversation.agyConversationId
+  );
+  assert.equal(matchingByAgyId.length, 1, "Expected zero duplicates between bridge and CLI discovery");
+  console.log("✓ Deduplication verified");
+
+  // 8. Delete conversation
   const delRes = await fetch(`${baseUrl}/api/conversations/${conversation.id}`, {
     method: "DELETE",
     headers,

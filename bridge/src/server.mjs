@@ -4,6 +4,12 @@ import { hostname, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cancelRun, checkAgyHealth, isRunning, listModels, runAgyTurn } from "./agy-runner.mjs";
+import {
+  buildDesktopContinuationPrompt,
+  discoverCliConversations,
+  discoverDesktopConversations,
+  loadDiscoveredConversation,
+} from "./discovery.mjs";
 import { BridgeStore } from "./store.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -68,6 +74,38 @@ function writeSse(res, event, data) {
   res.write(`data: ${JSON.stringify(data)}\n\n`);
 }
 
+async function listAllConversations() {
+  const bridgeItems = store.listConversations().map((c) => ({
+    ...c,
+    isRunning: isRunning(c.id),
+  }));
+
+  const seenIds = new Set();
+  for (const item of bridgeItems) {
+    seenIds.add(item.id);
+    if (item.agyConversationId) seenIds.add(item.agyConversationId);
+  }
+
+  const [cliItems, desktopItems] = await Promise.all([
+    discoverCliConversations(),
+    Promise.resolve(discoverDesktopConversations()),
+  ]);
+
+  const merged = [...bridgeItems];
+
+  for (const item of [...cliItems, ...desktopItems]) {
+    if (seenIds.has(item.id) || store.isHidden(item.id)) continue;
+    seenIds.add(item.id);
+    merged.push({
+      ...item,
+      isRunning: item.isRunning || isRunning(item.id),
+    });
+  }
+
+  merged.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  return merged;
+}
+
 export function createBridgeServer() {
   return createServer(async (req, res) => {
     try {
@@ -75,7 +113,7 @@ export function createBridgeServer() {
       const pathname = url.pathname.replace(/\/+$/, "") || "/";
       const method = (req.method || "GET").toUpperCase();
 
-      // Health check requires authentication to avoid exposing host info publicly
+      // All endpoints require Bearer authentication
       if (!isAuthorized(req)) {
         sendJson(res, 401, { error: "Unauthorized. Provide Authorization: Bearer <token>." });
         return;
@@ -88,7 +126,7 @@ export function createBridgeServer() {
           status: "ok",
           host: hostname(),
           platform: process.platform,
-          bridgeVersion: "1.0.0",
+          bridgeVersion: "1.1.0",
           agy,
         });
         return;
@@ -102,12 +140,9 @@ export function createBridgeServer() {
         return;
       }
 
-      // GET /api/conversations
+      // GET /api/conversations (unified: bridge + local CLI + local Desktop)
       if (method === "GET" && pathname === "/api/conversations") {
-        const conversations = store.listConversations().map((c) => ({
-          ...c,
-          isRunning: isRunning(c.id),
-        }));
+        const conversations = await listAllConversations();
         sendJson(res, 200, { conversations });
         return;
       }
@@ -121,6 +156,7 @@ export function createBridgeServer() {
           mode: body.mode,
           workspacePath: body.workspacePath,
           agyConversationId: body.agyConversationId,
+          source: "bridge",
         });
         sendJson(res, 201, { conversation: { ...conv, isRunning: false } });
         return;
@@ -132,23 +168,30 @@ export function createBridgeServer() {
         const id = decodeURIComponent(convMatch[1]);
 
         if (method === "GET") {
-          const conv = store.getConversation(id);
+          const conv = store.getConversation(id) || loadDiscoveredConversation(id);
           if (!conv) {
             sendJson(res, 404, { error: "Conversation not found" });
             return;
           }
-          sendJson(res, 200, { conversation: { ...conv, isRunning: isRunning(id) } });
+          sendJson(res, 200, { conversation: { ...conv, isRunning: isRunning(conv.id) } });
           return;
         }
 
         if (method === "PATCH") {
           const body = await readJsonBody(req);
-          const updated = store.updateConversation(id, body);
-          if (!updated) {
+          let conv = store.getConversation(id);
+          if (!conv) {
+            const discovered = loadDiscoveredConversation(id);
+            if (discovered) {
+              conv = store.adoptConversation(discovered);
+            }
+          }
+          if (!conv) {
             sendJson(res, 404, { error: "Conversation not found" });
             return;
           }
-          sendJson(res, 200, { conversation: { ...updated, isRunning: isRunning(id) } });
+          const updated = store.updateConversation(conv.id, body);
+          sendJson(res, 200, { conversation: { ...updated, isRunning: isRunning(updated.id) } });
           return;
         }
 
@@ -156,6 +199,12 @@ export function createBridgeServer() {
           cancelRun(id);
           const deleted = store.deleteConversation(id);
           if (!deleted) {
+            const discovered = loadDiscoveredConversation(id);
+            if (discovered) {
+              store.hideId(discovered.id);
+              sendJson(res, 200, { deleted: true, hidden: true });
+              return;
+            }
             sendJson(res, 404, { error: "Conversation not found" });
             return;
           }
@@ -177,7 +226,13 @@ export function createBridgeServer() {
       const msgMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
       if (msgMatch && method === "POST") {
         const id = decodeURIComponent(msgMatch[1]);
-        const conv = store.getConversation(id);
+        let conv = store.getConversation(id);
+        if (!conv) {
+          const discovered = loadDiscoveredConversation(id);
+          if (discovered) {
+            conv = store.adoptConversation(discovered);
+          }
+        }
         if (!conv) {
           sendJson(res, 404, { error: "Conversation not found" });
           return;
@@ -192,13 +247,20 @@ export function createBridgeServer() {
 
         // Persist optional overrides (model / mode)
         if (typeof body.model === "string" && body.model.trim()) {
-          store.updateConversation(id, { model: body.model.trim() });
+          store.updateConversation(conv.id, { model: body.model.trim() });
         }
-        if (typeof body.mode === "string" && body.mode.trim()) {
-          store.updateConversation(id, { mode: body.mode.trim() });
+        if (typeof body.mode === "string") {
+          store.updateConversation(conv.id, { mode: body.mode.trim() });
         }
 
-        const userMessage = store.appendMessage(id, {
+        // If continuing a Desktop conversation for the first time via CLI, include recent context
+        const priorMessages = [...conv.messages];
+        const effectivePrompt =
+          conv.source === "desktop" && !conv.agyConversationId
+            ? buildDesktopContinuationPrompt(priorMessages, prompt)
+            : prompt;
+
+        const userMessage = store.appendMessage(conv.id, {
           role: "user",
           text: prompt,
           status: "done",
@@ -211,7 +273,6 @@ export function createBridgeServer() {
           "X-Accel-Buffering": "no",
         });
 
-        // Keepalive comment every 15s for proxies & mobile cellular networks
         const keepalive = setInterval(() => {
           if (!res.writableEnded) {
             res.write(": keepalive\n\n");
@@ -226,15 +287,15 @@ export function createBridgeServer() {
 
         try {
           const result = await runAgyTurn({
-            conversationId: id,
+            conversationId: conv.id,
             agyConversationId: conv.agyConversationId,
-            prompt,
+            prompt: effectivePrompt,
             model: conv.model,
             mode: conv.mode,
             workspacePath: conv.workspacePath,
             onEvent: (eventType, payload) => {
               if (eventType === "session" && payload.agyConversationId) {
-                store.updateConversation(id, {
+                store.updateConversation(conv.id, {
                   agyConversationId: payload.agyConversationId,
                 });
               }
@@ -243,12 +304,12 @@ export function createBridgeServer() {
           });
 
           if (result.agyConversationId) {
-            store.updateConversation(id, {
+            store.updateConversation(conv.id, {
               agyConversationId: result.agyConversationId,
             });
           }
 
-          const assistantMessage = store.appendMessage(id, {
+          const assistantMessage = store.appendMessage(conv.id, {
             role: "assistant",
             text: result.text,
             thoughts: result.thoughts,
@@ -259,7 +320,7 @@ export function createBridgeServer() {
 
           writeSse(res, "done", {
             message: assistantMessage,
-            conversation: store.summarize(store.getConversation(id)),
+            conversation: store.summarize(store.getConversation(conv.id)),
           });
         } catch (err) {
           writeSse(res, "error", {

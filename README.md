@@ -30,6 +30,7 @@ antigravity-ios-remote/
 │   ├── src/
 │   │   ├── server.mjs        # HTTP + SSE API & Bearer auth
 │   │   ├── agy-runner.mjs    # Unmodified `agy` CLI runner & stream-json parser
+│   │   ├── discovery.mjs     # Local CLI & Desktop conversation transcript sync
 │   │   └── store.mjs         # Token & conversation persistence (bridge/data/)
 │   └── test/smoke.mjs        # End-to-end smoke test against local `agy`
 └── ios/                      # Native SwiftUI app (iOS 17+, Swift 5.9+)
@@ -129,7 +130,7 @@ All endpoints require `Authorization: Bearer <token>`.
 | --- | --- | --- |
 | `GET` | `/api/health` | Host info and `agy` availability check |
 | `GET` | `/api/models` | Available models from `agy models` (`?refresh=1` to bypass cache) |
-| `GET` | `/api/conversations` | List saved conversations |
+| `GET` | `/api/conversations` | List unified conversations (Mobile + synced local CLI & Desktop sessions, newest first) |
 | `POST` | `/api/conversations` | Create a new conversation (`title`, `model`, `mode`, `workspacePath`) |
 | `GET` | `/api/conversations/:id` | Fetch full conversation and message history |
 | `PATCH` | `/api/conversations/:id` | Update `title`, `model`, `mode`, or `workspacePath` |

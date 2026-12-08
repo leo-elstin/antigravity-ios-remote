@@ -43,6 +43,7 @@ This repository contains two components that connect a native iOS/iPadOS SwiftUI
 │   ├── src/
 │   │   ├── server.mjs        # HTTP + SSE server, Bearer auth, routing
 │   │   ├── agy-runner.mjs    # Unmodified `agy` CLI wrapper & stream-json parser
+│   │   ├── discovery.mjs     # Local CLI & Desktop conversation transcript sync
 │   │   └── store.mjs         # File-backed token & conversation persistence
 │   └── test/
 │       └── smoke.mjs         # End-to-end smoke test against local `agy`

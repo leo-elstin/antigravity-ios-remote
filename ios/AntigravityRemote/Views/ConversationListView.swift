@@ -3,12 +3,21 @@ import SwiftUI
 struct ConversationListView: View {
     @Environment(AppStore.self) private var store
     @State private var searchText = ""
+    @State private var sourceFilter: ConversationSourceFilter = .all
 
     private var filteredConversations: [ConversationSummary] {
-        guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return store.conversations
+        let bySource = store.conversations.filter { conv in
+            switch sourceFilter {
+            case .all: true
+            case .desktop: conv.source == "desktop"
+            case .cli: conv.source == "cli"
+            case .bridge: conv.source == nil || conv.source == "bridge"
+            }
         }
-        return store.conversations.filter {
+        guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return bySource
+        }
+        return bySource.filter {
             $0.title.localizedCaseInsensitiveContains(searchText) ||
             $0.lastMessagePreview.localizedCaseInsensitiveContains(searchText)
         }
@@ -70,6 +79,24 @@ struct ConversationListView: View {
                     Image(systemName: "gearshape")
                 }
                 .accessibilityLabel("Connection Settings")
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Source", selection: $sourceFilter) {
+                        ForEach(ConversationSourceFilter.allCases) { filter in
+                            Label(filter.title, systemImage: filter.systemImage)
+                                .tag(filter)
+                        }
+                    }
+                } label: {
+                    Image(
+                        systemName: sourceFilter == .all
+                            ? "line.3.horizontal.decrease.circle"
+                            : "line.3.horizontal.decrease.circle.fill"
+                    )
+                }
+                .accessibilityLabel("Filter Conversations")
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -147,10 +174,14 @@ private struct ConversationRow: View {
             }
 
             HStack(spacing: 8) {
+                Label(conversation.sourceTitle, systemImage: conversation.sourceSystemImage)
                 if !conversation.model.isEmpty {
                     Label(conversation.model, systemImage: "cpu")
+                        .lineLimit(1)
                 }
-                Label(conversation.mode, systemImage: "slider.horizontal.3")
+                if !conversation.mode.isEmpty {
+                    Label(conversation.mode, systemImage: "slider.horizontal.3")
+                }
             }
             .font(.caption2)
             .foregroundStyle(.tertiary)

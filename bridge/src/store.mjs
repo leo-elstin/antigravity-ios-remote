@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /**
- * Simple file-backed store for bridge configuration (token) and conversation history.
+ * Simple file-backed store for bridge configuration (token, hidden IDs) and conversation history.
  * Never touches Antigravity credentials; only stores bridge-level metadata and transcripts.
  */
 export class BridgeStore {
@@ -21,6 +21,7 @@ export class BridgeStore {
       try {
         const parsed = JSON.parse(readFileSync(this.configPath, "utf8"));
         if (parsed && typeof parsed.token === "string" && parsed.token.length >= 16) {
+          if (!Array.isArray(parsed.hiddenIds)) parsed.hiddenIds = [];
           return parsed;
         }
       } catch {
@@ -29,6 +30,7 @@ export class BridgeStore {
     }
     const config = {
       token: randomBytes(24).toString("base64url"),
+      hiddenIds: [],
       createdAt: new Date().toISOString(),
     };
     this._saveJson(this.configPath, config);
@@ -52,12 +54,30 @@ export class BridgeStore {
     writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
   }
 
+  _persistConfig() {
+    this._saveJson(this.configPath, this.config);
+  }
+
   _persistConversations() {
     this._saveJson(this.conversationsPath, this.conversations);
   }
 
   getToken() {
     return process.env.BRIDGE_TOKEN?.trim() || this.config.token;
+  }
+
+  isHidden(id) {
+    return Array.isArray(this.config.hiddenIds) && this.config.hiddenIds.includes(id);
+  }
+
+  hideId(id) {
+    if (!Array.isArray(this.config.hiddenIds)) {
+      this.config.hiddenIds = [];
+    }
+    if (!this.config.hiddenIds.includes(id)) {
+      this.config.hiddenIds.push(id);
+      this._persistConfig();
+    }
   }
 
   listConversations() {
@@ -71,6 +91,7 @@ export class BridgeStore {
     return {
       id: conv.id,
       agyConversationId: conv.agyConversationId ?? null,
+      source: conv.source || "bridge",
       title: conv.title,
       model: conv.model,
       mode: conv.mode,
@@ -78,26 +99,48 @@ export class BridgeStore {
       createdAt: conv.createdAt,
       updatedAt: conv.updatedAt,
       messageCount: conv.messages.length,
-      lastMessagePreview: lastMessage ? lastMessage.text.slice(0, 140) : "",
+      lastMessagePreview: lastMessage ? lastMessage.text.replace(/\s+/g, " ").slice(0, 140) : "",
     };
   }
 
   getConversation(id) {
-    return this.conversations.find((c) => c.id === id) ?? null;
+    return this.conversations.find((c) => c.id === id || c.agyConversationId === id) ?? null;
   }
 
-  createConversation({ title, model, mode, workspacePath, agyConversationId } = {}) {
+  createConversation({ title, model, mode, workspacePath, agyConversationId, source } = {}) {
     const now = new Date().toISOString();
     const conv = {
       id: randomUUID(),
       agyConversationId: agyConversationId || null,
+      source: source || "bridge",
       title: (title || "").trim() || "New Conversation",
       model: (model || "").trim() || "",
-      mode: (mode || "").trim() || "plan",
+      mode: typeof mode === "string" ? mode.trim() : "",
       workspacePath: (workspacePath || "").trim() || null,
       createdAt: now,
       updatedAt: now,
       messages: [],
+    };
+    this.conversations.unshift(conv);
+    this._persistConversations();
+    return conv;
+  }
+
+  adoptConversation(discovered) {
+    const existing = this.getConversation(discovered.id);
+    if (existing) return existing;
+
+    const conv = {
+      id: discovered.id,
+      agyConversationId: discovered.agyConversationId ?? null,
+      source: discovered.source || "cli",
+      title: discovered.title || "Antigravity Session",
+      model: discovered.model || "",
+      mode: discovered.mode || "",
+      workspacePath: discovered.workspacePath ?? null,
+      createdAt: discovered.createdAt || new Date().toISOString(),
+      updatedAt: discovered.updatedAt || new Date().toISOString(),
+      messages: Array.isArray(discovered.messages) ? discovered.messages : [],
     };
     this.conversations.unshift(conv);
     this._persistConversations();
@@ -114,7 +157,7 @@ export class BridgeStore {
     if (typeof patch.model === "string") {
       conv.model = patch.model.trim();
     }
-    if (typeof patch.mode === "string" && patch.mode.trim()) {
+    if (typeof patch.mode === "string") {
       conv.mode = patch.mode.trim();
     }
     if (patch.workspacePath !== undefined) {
@@ -133,9 +176,17 @@ export class BridgeStore {
   }
 
   deleteConversation(id) {
-    const idx = this.conversations.findIndex((c) => c.id === id);
+    const idx = this.conversations.findIndex((c) => c.id === id || c.agyConversationId === id);
     if (idx === -1) return false;
+    const removed = this.conversations[idx];
     this.conversations.splice(idx, 1);
+    // If it was adopted from CLI/Desktop, also hide its ID so it doesn't reappear from disk discovery
+    if (removed.source === "cli" || removed.source === "desktop") {
+      this.hideId(removed.id);
+    }
+    if (removed.agyConversationId) {
+      this.hideId(removed.agyConversationId);
+    }
     this._persistConversations();
     return true;
   }

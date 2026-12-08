@@ -12,7 +12,7 @@ struct ChatView: View {
     }
 
     private var currentMode: AgentMode {
-        AgentMode(rawValue: store.activeConversation?.mode ?? "plan") ?? .plan
+        AgentMode(rawValue: store.activeConversation?.mode ?? "") ?? .standard
     }
 
     var body: some View {

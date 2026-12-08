@@ -199,7 +199,7 @@ final class AppStore {
         // Auto-create a conversation if none is selected
         if activeConversation == nil {
             let defaultModel = models.first?.id ?? ""
-            await createConversation(title: "", model: defaultModel, mode: .plan, workspacePath: "")
+            await createConversation(title: "", model: defaultModel, mode: .standard, workspacePath: "")
         }
 
         guard let convID = activeConversation?.id else { return }
