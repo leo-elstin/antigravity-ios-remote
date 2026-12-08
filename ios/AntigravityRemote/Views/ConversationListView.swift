@@ -19,7 +19,30 @@ struct ConversationListView: View {
         }
         return bySource.filter {
             $0.title.localizedCaseInsensitiveContains(searchText) ||
-            $0.lastMessagePreview.localizedCaseInsensitiveContains(searchText)
+            $0.lastMessagePreview.localizedCaseInsensitiveContains(searchText) ||
+            ($0.projectName?.localizedCaseInsensitiveContains(searchText) ?? false)
+        }
+    }
+
+    /// Conversations grouped by workspace folder; most recently active project first,
+    /// conversations without a project last.
+    private var projectGroups: [ProjectGroup] {
+        var groups: [String: [ConversationSummary]] = [:]
+        var order: [String] = []
+        for conversation in filteredConversations {
+            let key = conversation.workspacePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(conversation)
+        }
+        // `order` follows the bridge's newest-first sort, so it is already most-recent-project-first.
+        let sortedKeys = order.filter { !$0.isEmpty } + order.filter(\.isEmpty)
+        return sortedKeys.map { key in
+            let items = groups[key] ?? []
+            return ProjectGroup(
+                id: key,
+                title: key.isEmpty ? "No Project" : (items.first?.projectName ?? key),
+                conversations: items
+            )
         }
     }
 
@@ -35,8 +58,8 @@ struct ConversationListView: View {
                 }
                 .listRowBackground(Rectangle().fill(.ultraThinMaterial))
 
-                Section("Conversations") {
-                    if filteredConversations.isEmpty {
+                if filteredConversations.isEmpty {
+                    Section("Conversations") {
                         ContentUnavailableView(
                             searchText.isEmpty ? "No Conversations" : "No Matches",
                             systemImage: searchText.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass",
@@ -47,16 +70,26 @@ struct ConversationListView: View {
                             )
                         )
                         .listRowBackground(Color.clear)
-                    } else {
-                        ForEach(filteredConversations) { conversation in
-                            NavigationLink(value: conversation.id) {
-                                ConversationRow(conversation: conversation)
+                    }
+                } else {
+                    ForEach(projectGroups) { group in
+                        Section {
+                            ForEach(group.conversations) { conversation in
+                                NavigationLink(value: conversation.id) {
+                                    ConversationRow(conversation: conversation)
+                                }
+                                .listRowBackground(Rectangle().fill(.ultraThinMaterial))
                             }
-                            .listRowBackground(Rectangle().fill(.ultraThinMaterial))
-                        }
-                        .onDelete { offsets in
-                            Task {
-                                await store.deleteConversations(at: offsets, in: filteredConversations)
+                            .onDelete { offsets in
+                                Task {
+                                    await store.deleteConversations(at: offsets, in: group.conversations)
+                                }
+                            }
+                        } header: {
+                            Label {
+                                Text("\(group.title) (\(group.conversations.count))")
+                            } icon: {
+                                Image(systemName: group.id.isEmpty ? "tray" : "folder")
                             }
                         }
                     }
@@ -188,4 +221,11 @@ private struct ConversationRow: View {
         }
         .padding(.vertical, 2)
     }
+}
+
+private struct ProjectGroup: Identifiable {
+    /// Full workspace path ("" for conversations without a project).
+    let id: String
+    let title: String
+    let conversations: [ConversationSummary]
 }

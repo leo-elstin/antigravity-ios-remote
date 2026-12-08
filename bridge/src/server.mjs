@@ -9,6 +9,7 @@ import {
   discoverCliConversations,
   discoverDesktopConversations,
   loadDiscoveredConversation,
+  lookupWorkspacePath,
 } from "./discovery.mjs";
 import { BridgeStore } from "./store.mjs";
 
@@ -100,6 +101,13 @@ async function listAllConversations() {
       ...item,
       isRunning: item.isRunning || isRunning(item.id),
     });
+  }
+
+  // Conversations adopted from Desktop/CLI before workspace lookup existed have no project stored.
+  for (const item of merged) {
+    if (!item.workspacePath) {
+      item.workspacePath = lookupWorkspacePath(item.agyConversationId || item.id);
+    }
   }
 
   merged.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());

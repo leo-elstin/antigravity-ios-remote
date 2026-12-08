@@ -1,7 +1,8 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -10,6 +11,11 @@ const AGY_BIN = process.env.AGY_BIN || "agy";
 const GEMINI_DIR = process.env.ANTIGRAVITY_GEMINI_DIR || join(homedir(), ".gemini");
 const CLI_BRAIN_DIR = join(GEMINI_DIR, "antigravity-cli", "brain");
 const DESKTOP_BRAIN_DIR = join(GEMINI_DIR, "antigravity", "brain");
+// Antigravity's own conversation index; `workspace_uris` records each conversation's project folder.
+const SUMMARY_DBS = [
+  join(GEMINI_DIR, "antigravity", "conversation_summaries.db"),
+  join(GEMINI_DIR, "antigravity-cli", "conversation_summaries.db"),
+];
 const MAX_DESKTOP_CONVERSATIONS = 40;
 const MAX_CLI_CONVERSATIONS = 50;
 
@@ -165,6 +171,89 @@ function getTranscriptPath(brainDir, id, { preferFull = false } = {}) {
   return null;
 }
 
+// `node:sqlite` is built into Node 22.5+ (flag-free from 22.13). Older Node falls back to the
+// `sqlite3` CLI if present; otherwise workspace paths stay null.
+let DatabaseSync = null;
+try {
+  ({ DatabaseSync } = await import("node:sqlite"));
+} catch {
+  DatabaseSync = null;
+}
+
+const workspaceCache = new Map(); // dbPath -> { mtimeMs, map: Map<conversationId, workspacePath> }
+
+function readWorkspaceRows(dbPath) {
+  const sql = "SELECT conversation_id, workspace_uris FROM conversation_summaries";
+  if (DatabaseSync) {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      return db.prepare(sql).all();
+    } finally {
+      db.close();
+    }
+  }
+  const out = execFileSync("sqlite3", ["-readonly", "-json", dbPath, sql], {
+    encoding: "utf8",
+    timeout: 5000,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  return out.trim() ? JSON.parse(out) : [];
+}
+
+function workspaceFromUris(raw) {
+  let uris;
+  try {
+    uris = JSON.parse(raw || "[]");
+  } catch {
+    return null;
+  }
+  const first = Array.isArray(uris) ? uris.find((u) => typeof u === "string" && u) : null;
+  if (!first) return null;
+  try {
+    return first.startsWith("file:") ? fileURLToPath(first) : first;
+  } catch {
+    return first;
+  }
+}
+
+function loadWorkspaceMap(dbPath) {
+  let mtimeMs;
+  try {
+    mtimeMs = statSync(dbPath).mtimeMs;
+  } catch {
+    workspaceCache.delete(dbPath);
+    return null;
+  }
+  const cached = workspaceCache.get(dbPath);
+  if (cached && cached.mtimeMs === mtimeMs) return cached.map;
+
+  const map = new Map();
+  try {
+    for (const row of readWorkspaceRows(dbPath)) {
+      const path = workspaceFromUris(row.workspace_uris);
+      if (row.conversation_id && path) map.set(String(row.conversation_id), path);
+    }
+  } catch {
+    // Unreadable / locked DB or no sqlite available: keep the last good map if we have one.
+    return cached?.map ?? null;
+  }
+  workspaceCache.set(dbPath, { mtimeMs, map });
+  return map;
+}
+
+/**
+ * Returns the project folder Antigravity recorded for a conversation, or null if unknown.
+ */
+export function lookupWorkspacePath(id) {
+  if (!id) return null;
+  for (const dbPath of SUMMARY_DBS) {
+    const path = loadWorkspaceMap(dbPath)?.get(id);
+    if (path) return path;
+  }
+  return null;
+}
+
 function makeTitle(raw, fallback = "Antigravity Session") {
   if (!raw || typeof raw !== "string") return fallback;
   const cleaned = raw.replace(/\s+/g, " ").trim();
@@ -214,7 +303,7 @@ export async function discoverCliConversations() {
         title,
         model: parsed?.model || "",
         mode: "",
-        workspacePath: null,
+        workspacePath: lookupWorkspacePath(id),
         createdAt: parsed?.createdAt || updatedAt,
         updatedAt,
         messageCount: parsed?.messageCount ?? 0,
@@ -271,7 +360,7 @@ export function discoverDesktopConversations() {
       title: makeTitle(parsed.firstUserText, "Desktop Session"),
       model: parsed.model || "",
       mode: "",
-      workspacePath: null,
+      workspacePath: lookupWorkspacePath(item.id),
       createdAt: parsed.createdAt || updatedAt,
       updatedAt,
       messageCount: parsed.messageCount,
@@ -301,7 +390,7 @@ export function loadDiscoveredConversation(id) {
       title: makeTitle(parsed.firstUserText, "CLI Session"),
       model: parsed.model || "",
       mode: "",
-      workspacePath: null,
+      workspacePath: lookupWorkspacePath(id),
       createdAt: parsed.createdAt || updatedAt,
       updatedAt,
       messages: parsed.messages,
@@ -321,7 +410,7 @@ export function loadDiscoveredConversation(id) {
       title: makeTitle(parsed.firstUserText, "Desktop Session"),
       model: parsed.model || "",
       mode: "",
-      workspacePath: null,
+      workspacePath: lookupWorkspacePath(id),
       createdAt: parsed.createdAt || updatedAt,
       updatedAt,
       messages: parsed.messages,

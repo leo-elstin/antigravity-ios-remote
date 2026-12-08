@@ -108,6 +108,15 @@ struct ConversationSummary: Codable, Identifiable, Hashable, Sendable {
         DateFormatting.relativeString(from: updatedAt)
     }
 
+    /// Folder name of the conversation's workspace (handles both `/` and Windows `\` separators).
+    var projectName: String? {
+        guard let path = workspacePath?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else {
+            return nil
+        }
+        let components = path.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        return components.last.map(String.init) ?? path
+    }
+
     var sourceTitle: String {
         switch source {
         case "desktop": "Desktop"
